@@ -17,20 +17,7 @@ struct APISettings: Codable, Equatable, Sendable {
         guard endpoint != nil, !model.isEmpty, !key.isEmpty else {
             throw ChatError("Укажите HTTPS Base URL, модель и ключ.")
         }
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "JarviOS.API",
-            kSecAttrAccount as String: base
-        ]
-        let data = Data(key.utf8)
-        var status = SecItemUpdate(query as CFDictionary, [kSecValueData: data] as CFDictionary)
-        if status == errSecItemNotFound {
-            var item = query
-            item[kSecValueData as String] = data
-            item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-            status = SecItemAdd(item as CFDictionary, nil)
-        }
-        guard status == errSecSuccess else { throw ChatError("Не удалось сохранить ключ в Keychain.") }
+        try Vault.save(key, for: base)
         UserDefaults.standard.set(try JSONEncoder().encode(self), forKey: "apiSettings")
     }
 
@@ -40,18 +27,7 @@ struct APISettings: Codable, Equatable, Sendable {
         return value
     }
 
-    func key() -> String {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "JarviOS.API",
-            kSecAttrAccount as String: base,
-            kSecReturnData as String: true
-        ]
-        var value: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &value) == errSecSuccess,
-              let data = value as? Data else { return "" }
-        return String(decoding: data, as: UTF8.self)
-    }
+    func key() -> String { Vault.read(base) }
 
     private struct Response: Decodable {
         struct Choice: Decodable {
@@ -93,7 +69,43 @@ struct APISettings: Codable, Equatable, Sendable {
     }
 }
 
-private final class NoRedirect: NSObject, URLSessionTaskDelegate {
+enum Vault {
+    private static func query(_ account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "JarviOS.API",
+         kSecAttrAccount as String: account]
+    }
+
+    static func read(_ account: String) -> String {
+        var item = query(account)
+        item[kSecReturnData as String] = true
+        var value: CFTypeRef?
+        guard SecItemCopyMatching(item as CFDictionary, &value) == errSecSuccess,
+              let data = value as? Data else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    static func save(_ key: String, for account: String) throws {
+        var item = query(account)
+        if key.isEmpty {
+            let status = SecItemDelete(item as CFDictionary)
+            guard status == errSecSuccess || status == errSecItemNotFound else {
+                throw ChatError("Не удалось удалить ключ.")
+            }
+            return
+        }
+        let data = Data(key.utf8)
+        var status = SecItemUpdate(item as CFDictionary, [kSecValueData: data] as CFDictionary)
+        if status == errSecItemNotFound {
+            item[kSecValueData as String] = data
+            item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            status = SecItemAdd(item as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { throw ChatError("Не удалось сохранить ключ в Keychain.") }
+    }
+}
+
+final class NoRedirect: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest) async -> URLRequest? { nil }

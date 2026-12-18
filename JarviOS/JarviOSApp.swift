@@ -52,7 +52,12 @@ struct Browser: View {
             }.padding(.horizontal, 30).padding(.vertical, 10)
         }
         .onChange(of: page.url) { _, url in if !editing { address = url?.absoluteString ?? "" } }
-        .sheet(isPresented: $showingChat) { ChatPanel(assistant: assistant) }
+        .sheet(isPresented: $showingChat) {
+            ChatPanel(assistant: assistant) { url in
+                showingChat = false
+                page.load(URLRequest(url: url))
+            }
+        }
     }
 
     private func open() {

@@ -45,6 +45,8 @@ struct ModelSettings: View {
     @Environment(\.dismiss) private var dismiss
     @State private var config = APISettings()
     @State private var key = ""
+    @State private var searchKey = ""
+    @State private var keyStatus = ""
     @State private var error: String?
 
     var body: some View {
@@ -86,6 +88,22 @@ struct ModelSettings: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 }
+                Section {
+                    SecureField("Ключ Firecrawl (необязательно)", text: $searchKey)
+                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                    Button("Сохранить настройки поиска") {
+                        do {
+                            try Vault.save(searchKey.trimmingCharacters(in: .whitespacesAndNewlines),
+                                           for: WebSearch.keyAccount)
+                            keyStatus = "Сохранено"
+                        } catch { keyStatus = error.localizedDescription }
+                    }
+                    if !keyStatus.isEmpty { Text(keyStatus).font(.caption) }
+                } header: {
+                    Text("Поиск в сети")
+                } footer: {
+                    Text("Без ключа Firecrawl может ограничить поиск. Тогда JARVIS попробует найти статьи в Википедии. Чтобы убрать ключ, сохраните пустое поле.")
+                }
             }
             .navigationTitle("Модель")
             .navigationBarTitleDisplayMode(.inline)
@@ -93,6 +111,7 @@ struct ModelSettings: View {
             .onAppear {
                 config = assistant.api
                 key = config.key()
+                searchKey = Vault.read(WebSearch.keyAccount)
             }
         }
     }
@@ -125,6 +144,7 @@ struct ModelSettings: View {
 
 struct ChatPanel: View {
     let assistant: Assistant
+    let openSource: (URL) -> Void
     @State private var settings = false
     @State private var resetting = false
     @Environment(\.dismiss) private var dismiss
@@ -152,6 +172,15 @@ struct ChatPanel: View {
                     Spacer()
                 } else {
                     transcript
+                    if chat.pending == nil {
+                        Toggle(isOn: $chat.searchNext) {
+                            Label("Искать в сети", systemImage: "globe")
+                        }.font(.subheadline).padding(.horizontal)
+                        if chat.searchNext {
+                            Text("Только этот вопрос уйдёт в Firecrawl и, если нет результатов, в Википедию.")
+                                .font(.caption).foregroundStyle(.secondary).padding(.horizontal)
+                        }
+                    }
                     HStack(alignment: .bottom) {
                         TextField("Спросить JARVIS", text: $chat.draft, axis: .vertical)
                             .lineLimit(1...5).padding(12).background(.quaternary, in: RoundedRectangle(cornerRadius: 18))
@@ -192,10 +221,13 @@ struct ChatPanel: View {
                     ForEach(chat.turns) { turn in
                         question(turn.question)
                         Text(turn.answer).textSelection(.enabled)
+                        if let evidence = turn.evidence {
+                            references(evidence)
+                        }
                     }
                     if let pending = chat.pending {
                         question(pending)
-                        ProgressView("Готовлю ответ…")
+                        ProgressView(chat.searching ? "Ищу в сети…" : "Готовлю ответ…")
                     }
                     if let error = chat.error { Text(error).foregroundStyle(.red) }
                     Color.clear.frame(height: 1).id("end")
@@ -204,6 +236,21 @@ struct ChatPanel: View {
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: chat.pending, initial: true) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
         }
+    }
+
+    private func references(_ evidence: Evidence) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(evidence.wikiOnly ? "Общий поиск недоступен · Только Википедия" : "Источники")
+                .font(.caption.bold()).foregroundStyle(.secondary)
+            ForEach(Array(evidence.sources.enumerated()), id: \.offset) { index, source in
+                Button { openSource(source.url) } label: {
+                    VStack(alignment: .leading) {
+                        Text("[\(index + 1)] \(source.title)").lineLimit(2)
+                        Text(source.url.host ?? "").font(.caption).foregroundStyle(.secondary)
+                    }.multilineTextAlignment(.leading)
+                }
+            }
+        }.font(.subheadline)
     }
 
     private func question(_ text: String) -> some View {

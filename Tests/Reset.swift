@@ -14,6 +14,24 @@ actor LateReply {
         try verifyDownloads()
         checkSettings()
         let chat = Conversation()
+        let web = try WebSearch.parseWeb(Data(#"{"data":{"web":[{"title":"Example","url":"https://example.org","description":"source snippet"},{"url":"javascript:x","description":"bad"}]}}"#.utf8))
+        let wiki = try WebSearch.parseWiki(Data(#"{"pages":[{"id":1,"title":"Swift","excerpt":"<span>Swift</span>"}]}"#.utf8), language: "en")
+        precondition(wiki.wikiOnly && wiki.sources.first?.snippet == "Swift")
+        precondition(web.sources.count == 1 && !web.wikiOnly)
+        chat.draft = "search"
+        chat.searchNext = true
+        chat.send(search: { query in
+            precondition(query == "search")
+            return web
+        }) { _, prompt in
+            precondition(prompt.contains("source snippet"))
+            return "Answer [1]"
+        }
+        while chat.pending != nil { await Task.yield() }
+        precondition(chat.turns.first?.question == "search" && chat.turns.first?.evidence == web)
+        precondition(!chat.searchNext && !chat.searching)
+        chat.reset()
+        print("Search parsing, filtering and one-shot context passed")
         chat.draft = "first"
         chat.send { history, question in
             precondition(history.isEmpty && question == "first")
