@@ -30,7 +30,7 @@ struct Browser: View {
                 TextField("Поиск или адрес сайта", text: $address)
                     .focused($editing).textInputAutocapitalization(.never)
                     .autocorrectionDisabled().keyboardType(.webSearch)
-                    .submitLabel(.go).onSubmit(open)
+                    .submitLabel(.go).onSubmit { open() }
                 if page.url != nil {
                     Button { page.reload() } label: { Image(systemName: "arrow.clockwise") }
                         .accessibilityLabel("Обновить")

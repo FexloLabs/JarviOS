@@ -6,18 +6,17 @@ final class Assistant {
     let download = ModelDownload()
     let local = LocalModel()
     private(set) var api = APISettings.read()
-    private(set) var engine = Engine(rawValue: UserDefaults.standard.string(forKey: "engine") ?? "") ?? .qwen
+    var engine = Engine(rawValue: UserDefaults.standard.string(forKey: "engine") ?? "") ?? .qwen {
+        didSet {
+            guard engine != oldValue else { return }
+            chat.reset()
+            UserDefaults.standard.set(engine.rawValue, forKey: "engine")
+            if engine == .api { Task { await local.unload() } }
+        }
+    }
 
     var ready: Bool {
         engine == .qwen ? download.installed : api.endpoint != nil && !api.model.isEmpty
-    }
-
-    func select(_ mode: Engine) {
-        guard mode != engine else { return }
-        chat.reset()
-        engine = mode
-        UserDefaults.standard.set(mode.rawValue, forKey: "engine")
-        if mode == .api { Task { await local.unload() } }
     }
 
     func configure(_ value: APISettings, key: String) throws {
@@ -41,7 +40,7 @@ final class Assistant {
 }
 
 struct ModelSettings: View {
-    let assistant: Assistant
+    @Bindable var assistant: Assistant
     @Environment(\.dismiss) private var dismiss
     @State private var config = APISettings()
     @State private var key = ""
@@ -53,7 +52,7 @@ struct ModelSettings: View {
         NavigationStack {
             Form {
                 Section {
-                    Picker("Источник", selection: Binding(get: { assistant.engine }, set: assistant.select)) {
+                    Picker("Источник", selection: $assistant.engine) {
                         ForEach(Engine.allCases, id: \.self) { mode in
                             Text(mode.label).tag(mode)
                         }
