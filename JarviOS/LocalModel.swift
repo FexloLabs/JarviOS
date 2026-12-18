@@ -48,7 +48,7 @@ actor LocalModel {
         }
         // Reuse only the weights. A new session gets a fresh KV cache on every turn.
         let session = ChatSession(weights, history: messages,
-                                  generateParameters: .init(maxTokens: 1024),
+                                  generateParameters: .init(maxTokens: 1024, prefill: .init(stepSize: 128)),
                                   additionalContext: ["enable_thinking": false])
         let answer = try await session.respond(to: question)
         try Task.checkCancellation()

@@ -10,12 +10,13 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Check conversation reset
+      - name: Check reset, download integrity and API configuration
         timeout-minutes: 3
         run: |
           xcodebuild -version
           plutil -lint JarviOS.xcodeproj/project.pbxproj
-          swiftc -swift-version 6 JarviOS/Conversation.swift Tests/Reset.swift -o "$RUNNER_TEMP/reset"
+          swiftc -swift-version 6 -target "$(uname -m)-apple-macosx15.0" \
+            JarviOS/{Conversation,Download,Manifest,Remote}.swift Tests/Reset.swift -o "$RUNNER_TEMP/reset"
           "$RUNNER_TEMP/reset"
       - name: Compile for iPhone
         run: |

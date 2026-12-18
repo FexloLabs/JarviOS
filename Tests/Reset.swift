@@ -11,6 +11,8 @@ actor LateReply {
 
 @main struct ResetTests {
     @MainActor static func main() async throws {
+        try verifyDownloads()
+        checkSettings()
         let chat = Conversation()
         chat.draft = "first"
         chat.send { history, question in
@@ -45,5 +47,35 @@ actor LateReply {
         chat.reset()
         precondition(chat.error == nil && chat.turns.isEmpty && chat.draft.isEmpty)
         print("Reset, stale response, clean history and error recovery passed")
+    }
+
+    static func checkSettings() {
+        var settings = APISettings()
+        for invalid in ["http://host/v1", "https://secret@host/", "https://host/?key=something"] {
+            settings.base = invalid
+            precondition(settings.endpoint == nil)
+        }
+        settings.base = "https://example.org/v1/"
+        precondition(settings.endpoint?.absoluteString == "https://example.org/v1/chat/completions")
+        print("HTTPS endpoint validation passed")
+    }
+
+    static func verifyDownloads() throws {
+        precondition(QwenFiles.assets.contains { $0.name == "model.safetensors" })
+        precondition(QwenFiles.total > 3_000_000_000)
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let asset = QwenFiles.Asset(name: "sample", size: 3,
+            sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        try Data("abc".utf8).write(to: file)
+        try QwenFiles.verify(file, asset: asset)
+        for bad in ["abd", "ab"] {
+            try Data(bad.utf8).write(to: file)
+            do {
+                try QwenFiles.verify(file, asset: asset)
+                fatalError("Corrupt or incomplete file was accepted")
+            } catch is ChatError {}
+        }
+        print("File size and SHA-256 verification passed")
     }
 }
