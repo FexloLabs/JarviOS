@@ -1,5 +1,8 @@
 name: iOS
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -21,9 +24,29 @@ jobs:
       - name: Compile for iPhone
         run: |
           set -o pipefail
-          xcodebuild -project JarviOS.xcodeproj -scheme JarviOS -configuration Debug \
+          xcodebuild -project JarviOS.xcodeproj -scheme JarviOS -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/build" \
             CODE_SIGNING_ALLOWED=NO build -quiet
-          app="$RUNNER_TEMP/build/Build/Products/Debug-iphoneos/JarviOS.app"
+      - name: Package unsigned device IPA
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/build/Build/Products/Release-iphoneos/JarviOS.app"
           test -x "$app/JarviOS"
           test -z "$(find "$app" -iname '*.safetensors' -print -quit)"
+          xcrun lipo -verify_arch arm64 "$app/JarviOS"
+          test "$(plutil -extract DTPlatformName raw "$app/Info.plist")" = iphoneos
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.fexlolabs.JarviOS
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          ditto "$app" "$RUNNER_TEMP/ipa/Payload/JarviOS.app"
+          cd "$RUNNER_TEMP/ipa"
+          ditto -c -k --norsrc --keepParent Payload JarviOS-unsigned.ipa
+          unzip -tq JarviOS-unsigned.ipa
+          unzip -Z1 JarviOS-unsigned.ipa | grep -Fx 'Payload/JarviOS.app/JarviOS'
+          shasum -a 256 JarviOS-unsigned.ipa > JarviOS-unsigned.ipa.sha256
+      - name: Save IPA and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: JarviOS-unsigned
+          path: ${{ runner.temp }}/ipa/JarviOS-unsigned.ipa*
+          if-no-files-found: error
+          compression-level: 0
