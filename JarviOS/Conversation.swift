@@ -25,10 +25,27 @@ final class Conversation {
     private(set) var pending: String?
     private(set) var error: String?
     var draft = ""
-    var searchNext = false
+    private let preferences: UserDefaults
+    var autoSearch: Bool {
+        didSet {
+            preferences.set(autoSearch, forKey: "autoSearch")
+            if !autoSearch && searching {
+                requestID = UUID()
+                job?.cancel()
+                draft = pending ?? ""
+                pending = nil
+                searching = false
+            }
+        }
+    }
     private(set) var searching = false
     @ObservationIgnored private var job: Task<Void, Never>?
     @ObservationIgnored private var requestID = UUID()
+
+    init(preferences: UserDefaults = .standard) {
+        self.preferences = preferences
+        self.autoSearch = preferences.bool(forKey: "autoSearch")
+    }
 
     // Both providers receive only completed turns from the current conversation.
     func send(using responder: @escaping Responder) {
@@ -47,9 +64,7 @@ final class Conversation {
         requestID = id
         error = nil
         pending = question
-        let useSearch = searchNext
-        searching = useSearch
-        searchNext = false
+        let maySearch = autoSearch
         draft = ""
         let history = turns
         let previous = job
@@ -58,11 +73,24 @@ final class Conversation {
             await previous?.value
             guard !Task.isCancelled else { return }
             do {
-                let evidence = useSearch ? try await search(question) : nil
+                let initial = maySearch ? WebSearch.routingPrompt(question) : question
+                var answer = try await responder(history, initial).trimmingCharacters(in: .whitespacesAndNewlines)
                 guard let self, self.requestID == id, !Task.isCancelled else { return }
-                self.searching = false
-                let answer = try await responder(history, evidence?.prompt(question) ?? question)
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                var evidence: Evidence?
+                if maySearch && WebSearch.requested(by: answer) {
+                    guard self.autoSearch else { throw ChatError("Поиск выключен. Повторите вопрос.") }
+                    self.searching = true
+                    // The model decides whether to search. Only the user's own question can leave for search.
+                    let results = try await search(question)
+                    guard self.requestID == id, !Task.isCancelled else { return }
+                    self.searching = false
+                    evidence = results
+                    answer = try await responder(history, results.prompt(question))
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !WebSearch.requested(by: answer) else {
+                        throw ChatError("Недостаточно данных для ответа. Попробуйте уточнить вопрос.")
+                    }
+                }
                 guard self.requestID == id else { return }
                 guard !answer.isEmpty else { throw ChatError("Модель вернула пустой ответ.") }
                 self.turns.append(Turn(question: question, answer: answer, evidence: evidence))
@@ -72,7 +100,6 @@ final class Conversation {
                 guard let self, self.requestID == id else { return }
                 self.error = error.localizedDescription
                 self.searching = false
-                self.searchNext = useSearch
                 self.pending = nil
                 self.draft = question
                 self.job = nil
@@ -85,7 +112,6 @@ final class Conversation {
         job?.cancel()
         turns.removeAll()
         searching = false
-        searchNext = false
         pending = nil
         draft = ""
         error = nil

@@ -13,25 +13,47 @@ actor LateReply {
     @MainActor static func main() async throws {
         try verifyDownloads()
         checkSettings()
-        let chat = Conversation()
+        let suite = UUID().uuidString
+        let preferences = UserDefaults(suiteName: suite)!
+        defer { preferences.removePersistentDomain(forName: suite) }
+        let chat = Conversation(preferences: preferences)
+        precondition(!chat.autoSearch)
         let web = try WebSearch.parseWeb(Data(#"{"data":{"web":[{"title":"Example","url":"https://example.org","description":"source snippet"},{"url":"javascript:x","description":"bad"}]}}"#.utf8))
         let wiki = try WebSearch.parseWiki(Data(#"{"pages":[{"id":1,"title":"Swift","excerpt":"<span>Swift</span>"}]}"#.utf8), language: "en")
         precondition(wiki.wikiOnly && wiki.sources.first?.snippet == "Swift")
         precondition(web.sources.count == 1 && !web.wikiOnly)
         chat.draft = "search"
-        chat.searchNext = true
+        chat.autoSearch = true
         chat.send(search: { query in
             precondition(query == "search")
             return web
         }) { _, prompt in
+            if prompt.contains("optional web search tool") { return "[[SEARCH_WEB]]" }
             precondition(prompt.contains("source snippet"))
             return "Answer [1]"
         }
         while chat.pending != nil { await Task.yield() }
         precondition(chat.turns.first?.question == "search" && chat.turns.first?.evidence == web)
-        precondition(!chat.searchNext && !chat.searching)
+        precondition(chat.autoSearch && !chat.searching)
+        chat.draft = "hello"
+        chat.send(search: { _ in fatalError("Unnecessary search") }) { history, _ in
+            precondition(history.first?.question == "search")
+            return "Hi"
+        }
+        while chat.pending != nil { await Task.yield() }
+        precondition(chat.turns.last?.answer == "Hi" && chat.turns.last?.evidence == nil)
         chat.reset()
-        print("Search parsing, filtering and one-shot context passed")
+        precondition(chat.autoSearch && Conversation(preferences: preferences).autoSearch)
+        chat.autoSearch = false
+        chat.draft = "offline"
+        chat.send(search: { _ in fatalError("No permission to search") }) { _, prompt in
+            precondition(prompt == "offline")
+            return "[[SEARCH_WEB]]"
+        }
+        while chat.pending != nil { await Task.yield() }
+        precondition(chat.turns.first?.evidence == nil)
+        chat.reset()
+        print("Search filtering, routing, opt-out and persistence passed")
         chat.draft = "first"
         chat.send { history, question in
             precondition(history.isEmpty && question == "first")

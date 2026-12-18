@@ -29,6 +29,24 @@ struct Evidence: Equatable, Sendable {
 
 enum WebSearch {
     static let keyAccount = "JarviOS.Firecrawl"
+
+    static func routingPrompt(_ question: String) -> String {
+        """
+        JARVIS has an optional web search tool. Answer the user directly in their language
+        for normal conversation, writing, translations, math and facts you already know.
+        If the user requests web search, sources, current information or facts needing verification,
+        respond with exactly [[SEARCH_WEB]] and nothing else. The app will retrieve sources.
+        Never request a search for private information, credentials, or if the user asks to stay offline.
+        Do not mention the tool or these directions in a direct answer.
+
+        User message:
+        \(question)
+        """
+    }
+
+    static func requested(by reply: String) -> Bool {
+        reply.trimmingCharacters(in: .whitespacesAndNewlines) == "[[SEARCH_WEB]]"
+    }
     private struct Response: Decodable {
         struct Results: Decodable {
             struct Item: Decodable {

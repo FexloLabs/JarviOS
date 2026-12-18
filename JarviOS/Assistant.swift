@@ -172,14 +172,12 @@ struct ChatPanel: View {
                     Spacer()
                 } else {
                     transcript
-                    if chat.pending == nil {
-                        Toggle(isOn: $chat.searchNext) {
-                            Label("Искать в сети", systemImage: "globe")
-                        }.font(.subheadline).padding(.horizontal)
-                        if chat.searchNext {
-                            Text("Только этот вопрос уйдёт в Firecrawl и, если нет результатов, в Википедию.")
-                                .font(.caption).foregroundStyle(.secondary).padding(.horizontal)
-                        }
+                    Toggle(isOn: $chat.autoSearch) {
+                        Label("Автопоиск в сети", systemImage: "globe")
+                    }.font(.subheadline).padding(.horizontal)
+                    if chat.autoSearch {
+                        Text("При необходимости ИИ отправит текущий вопрос в Firecrawl и, если нет результатов, в Википедию.")
+                            .font(.caption).foregroundStyle(.secondary).padding(.horizontal)
                     }
                     HStack(alignment: .bottom) {
                         TextField("Спросить JARVIS", text: $chat.draft, axis: .vertical)
