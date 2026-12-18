@@ -1,0 +1,10 @@
+DerivedData/
+.build/
+xcuserdata/
+*.xcuserstate
+.DS_Store
+*.safetensors
+*.gguf
+*.ipa
+*.xcarchive
+.env

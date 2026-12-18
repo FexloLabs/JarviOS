@@ -1,0 +1,28 @@
+name: iOS
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check conversation reset
+        timeout-minutes: 3
+        run: |
+          xcodebuild -version
+          plutil -lint JarviOS.xcodeproj/project.pbxproj
+          swiftc -swift-version 6 JarviOS/Conversation.swift Tests/Reset.swift -o "$RUNNER_TEMP/reset"
+          "$RUNNER_TEMP/reset"
+      - name: Compile for iPhone
+        run: |
+          set -o pipefail
+          xcodebuild -project JarviOS.xcodeproj -scheme JarviOS -configuration Debug \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/build" \
+            CODE_SIGNING_ALLOWED=NO build -quiet
+          app="$RUNNER_TEMP/build/Build/Products/Debug-iphoneos/JarviOS.app"
+          test -x "$app/JarviOS"
+          test -z "$(find "$app" -iname '*.safetensors' -print -quit)"
