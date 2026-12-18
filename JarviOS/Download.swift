@@ -3,7 +3,7 @@ import Foundation
 import Observation
 
 extension QwenFiles {
-    static let folder = URL.applicationSupportDirectory.appending(directory: "Qwen-" + revision)
+    static let folder = URL.applicationSupportDirectory.appending(path: "Qwen-" + revision, directoryHint: .isDirectory)
     static let total = assets.reduce(Int64(0)) { $0 + $1.size }
     static var installed: Bool {
         assets.allSatisfy { asset in
@@ -30,7 +30,7 @@ extension QwenFiles {
 
     static func install(progress: @escaping @Sendable (Int64, Bool) -> Void) async throws {
         let fm = FileManager.default
-        var staging = folder.deletingLastPathComponent().appending(directory: "Qwen-partial")
+        var staging = folder.deletingLastPathComponent().appending(path: "Qwen-partial", directoryHint: .isDirectory)
         if fm.fileExists(atPath: staging.path) { try fm.removeItem(at: staging) }
         try fm.createDirectory(at: staging, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: staging) }
